@@ -78,6 +78,18 @@ namespace trm::items
         };
         static_assert(sizeof(Held) == 0x28 && offsetof(Held, slot) == 0x14);
 
+        // GunfireRuntime.EquipmentModData.
+        struct ModOn
+        {
+            uint8_t slot;
+            ue::UObject* type;
+            int32_t id;
+            uint8_t level;
+            bool saved;
+            ue::UObject* instance;
+        };
+        static_assert(sizeof(ModOn) == 0x20 && offsetof(ModOn, type) == 0x8);
+
         // GunfireRuntime.EquipmentSlot.
         struct Slot
         {
@@ -92,6 +104,13 @@ namespace trm::items
         {
             const auto offset = reflect::Offset("ItemInstanceData", "Quantity");
             return held.instance && offset ? std::max(ue::Read<int32_t>(held.instance, static_cast<size_t>(*offset)), 1) : 1;
+        }
+
+        std::vector<ModOn> ModsOn(const Held& held)
+        {
+            const auto type = engine::FindClass("EquipmentInstanceData");
+            return held.instance && type && engine::IsA(held.instance, type) ? game::List<ModOn>(held.instance, "EquipmentInstanceData", "Mods")
+                                                                             : std::vector<ModOn>{};
         }
 
         uint64_t KeyOf(std::string_view text)
@@ -163,6 +182,8 @@ namespace trm::items
         void ReadOne(Waiting& one)
         {
             one.read = true;
+            if (game::Cut(one.className))
+                return;
             const auto type = game::LoadBlueprint(one.package);
             const auto itemType = engine::FindClass("Item");
             const auto defaults = type ? ue::Read<ue::UObject*>(type, xt::unreal::off::ClassDefaultObject) : nullptr;
@@ -197,6 +218,40 @@ namespace trm::items
         ue::UObject* Bags()
         {
             return game::Read<ue::UObject*>(game::Pawn(), "Character_Master_Player_C", "Inventory").value_or(nullptr);
+        }
+
+        // Quest items go to the campaign's own bags instead of the player's.
+        std::vector<ue::UObject*> AllBags()
+        {
+            std::vector<ue::UObject*> bags{Bags()};
+            for (const auto quest : game::Assets("RemnantQuest"))
+                if (game::Read<int32_t>(quest, "Quest", "ParentQuestID").value_or(0) < 0)
+                    if (const auto kept = game::Return<ue::UObject*>(quest, "GetQuestInventory").value_or(nullptr);
+                        kept && std::ranges::find(bags, kept) == bags.end())
+                        bags.push_back(kept);
+            return bags;
+        }
+
+        bool RemoveNamed(std::string_view className, int count)
+        {
+            int left = count;
+            bool removed = false;
+            for (const auto bags : AllBags())
+                for (const auto& held : game::List<Held>(bags, "InventoryComponent", "Items"))
+                {
+                    if (left <= 0 || !held.type || engine::Name(held.type) != className)
+                        continue;
+                    const int take = std::min(left, CountOf(held));
+                    constexpr int32_t AnyLevel = -1;
+                    if (game::Return<bool>(bags, "RemoveItemByID", [&](game::Params& params) {
+                            return params.Set("ID", held.id) && params.Set("Quantity", static_cast<int32_t>(take)) && params.Set("ItemLevel", AnyLevel);
+                        }).value_or(false))
+                    {
+                        removed = true;
+                        left -= take;
+                    }
+                }
+            return removed;
         }
     }
 
@@ -241,9 +296,15 @@ namespace trm::items
     std::unordered_map<std::string, int> Carried()
     {
         std::unordered_map<std::string, int> carried;
+        for (const auto bags : AllBags())
+            for (const auto& held : game::List<Held>(bags, "InventoryComponent", "Items"))
+                if (held.type)
+                    carried[engine::Name(held.type)] += CountOf(held);
+        // A mod built into a gun isn't in the bags, but the game won't give another.
         for (const auto& held : game::List<Held>(Bags(), "InventoryComponent", "Items"))
-            if (held.type)
-                carried[engine::Name(held.type)] += CountOf(held);
+            for (const auto& mod : ModsOn(held))
+                if (mod.type)
+                    carried.try_emplace(engine::Name(mod.type), 1);
         return carried;
     }
 
@@ -254,40 +315,46 @@ namespace trm::items
         const auto bags = Bags();
         if (!type || !bags)
             return Gave::Failed;
-        const auto before = Carried()[item.className];
+        const auto bagsBefore = Carried();
+        const auto held = bagsBefore.find(item.className);
+        const int before = held == bagsBefore.end() ? 0 : held->second;
+        // The game takes a second one and pays for it with scrap or a free upgrade.
+        if (item.unique && before > 0)
+            return Gave::Full;
         const bool called = game::Call(bags, "K2_AddItem", [&](game::Params& params) {
             return params.Set<ue::UObject*>("ItemBP", type) && params.Set("Quantity", static_cast<int32_t>(count)) &&
                    params.Set("ItemLevel", static_cast<int32_t>(std::min(level, item.topLevel))) && params.Set("bAllowAutoEquip", false);
         });
         if (!called)
             return Gave::Failed;
-        added = Carried()[item.className] - before;
-        return added > 0 ? Gave::Yes : Gave::Full;
+        const auto after = Carried();
+        const auto now = after.find(item.className);
+        added = (now == after.end() ? 0 : now->second) - before;
+        if (added > 0)
+            return Gave::Yes;
+        // It pays for a boss's material too when the player has what it makes. That goes back.
+        for (const auto& [name, total] : after)
+        {
+            const auto was = bagsBefore.find(name);
+            const int paid = total - (was == bagsBefore.end() ? 0 : was->second);
+            if (paid > 0)
+                RemoveNamed(name, paid);
+        }
+        return Gave::Full;
     }
 
     bool Remove(const Item& item, int count)
     {
-        const auto bags = Bags();
-        int left = count;
-        bool removed = false;
-        for (const auto& held : game::List<Held>(bags, "InventoryComponent", "Items"))
-        {
-            if (left <= 0 || !held.type || engine::Name(held.type) != item.className)
-                continue;
-            const int take = std::min(left, CountOf(held));
-            constexpr int32_t AnyLevel = -1;
-            if (game::Return<bool>(bags, "RemoveItemByID", [&](game::Params& params) {
-                    return params.Set("ID", held.id) && params.Set("Quantity", static_cast<int32_t>(take)) && params.Set("ItemLevel", AnyLevel);
-                }).value_or(false))
-            {
-                removed = true;
-                left -= take;
-            }
-        }
-        return removed;
+        return RemoveNamed(item.className, count);
     }
 
-    bool PutOn(const Item& item)
+    bool Worn(const Item& item)
+    {
+        return std::ranges::any_of(game::List<Held>(Bags(), "InventoryComponent", "Items"),
+            [&item](const Held& held) { return held.slot >= 0 && held.type && engine::Name(held.type) == item.className; });
+    }
+
+    bool PutOn(const Item& item, int place)
     {
         const auto bags = Bags();
         const auto type = game::LoadBlueprint(item.package);
@@ -297,20 +364,31 @@ namespace trm::items
         const auto mine = std::ranges::find(held, type, &Held::type);
         if (!type || !sort || mine == held.end())
             return false;
-        if (mine->slot >= 0)
-            return true;
-        std::vector<int32_t> free, taken;
         const auto slots = game::List<Slot>(bags, "InventoryComponent", "EquipmentSlots");
         for (int32_t i = 0; i < static_cast<int32_t>(slots.size()); ++i)
-            if (slots[static_cast<size_t>(i)].type == sort)
-                (std::ranges::find(held, i, &Held::slot) == held.end() ? free : taken).push_back(i);
-        free.insert(free.end(), taken.begin(), taken.end());
-        for (const int32_t slot : free)
         {
-            const auto where = [&](game::Params& params) { return params.Set("ItemId", mine->id) && params.Set("SlotIndex", slot); };
-            if (game::Return<bool>(bags, "CanEquipItemByID", where).value_or(false) &&
-                game::Return<bool>(bags, "EquipItemByID", where).value_or(false))
+            if (slots[static_cast<size_t>(i)].type != sort || place-- > 0)
+                continue;
+            if (mine->slot == i)
                 return true;
+            const auto equip = [bags](int32_t id, int32_t slot) {
+                const auto where = [&](game::Params& params) { return params.Set("ItemId", id) && params.Set("SlotIndex", slot); };
+                return game::Return<bool>(bags, "CanEquipItemByID", where).value_or(false) &&
+                       game::Return<bool>(bags, "EquipItemByID", where).value_or(false);
+            };
+            if (mine->slot < 0)
+                return equip(mine->id, i);
+            // The game won't move one that's on, so it comes off and the two trade places.
+            const auto other = std::ranges::find(held, i, &Held::slot);
+            if (other == held.end())
+                return false;
+            game::Call(bags, "UnequipItemByID", [&](game::Params& params) { return params.Set("ItemId", mine->id); });
+            if (!equip(mine->id, i))
+            {
+                equip(mine->id, mine->slot);
+                return false;
+            }
+            return equip(other->id, mine->slot);
         }
         return false;
     }

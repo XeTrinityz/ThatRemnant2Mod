@@ -4,6 +4,7 @@
 #include <atomic>
 #include <format>
 #include <map>
+#include <regex>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -207,6 +208,16 @@ namespace trm::game
         }).value_or(nullptr);
     }
 
+    bool Cut(std::string_view className)
+    {
+        static std::unordered_set<std::string> cut;
+        if (cut.empty())
+            for (const auto list : {"TraitsToRemove", "ItemsToRemove"})
+                for (const auto& one : List<SoftClass>(Defaults("Character_Master_Player_C"), "Character_Master_Player_C", list))
+                    cut.insert(engine::Name(one.name));
+        return cut.contains(std::string(className));
+    }
+
     std::optional<ue::FName> MakeName(std::wstring_view text)
     {
         const auto library = Defaults("KismetStringLibrary");
@@ -236,7 +247,11 @@ namespace trm::game
         const auto string = library ? Return<ue::FString>(library, "Conv_TextToString",
                                           [&text](Params& params) { return params.Set("InText", text); })
                                     : std::nullopt;
-        return string ? Utf8(*string) : std::string{};
+        if (!string)
+            return {};
+        // The game colours words with tags like <span color="..."> and </>.
+        static const std::regex tags("<[A-Za-z/][^<>]*>");
+        return std::regex_replace(Utf8(*string), tags, "");
     }
 
     std::string Words(std::string_view name)

@@ -74,7 +74,7 @@ namespace trm::pages
             case items::Gave::Full:
                 if (items::Upgrade(item, Level()))
                     return {std::format("Upgraded to +{}", std::min(Level(), item.topLevel))};
-                return {"You can't carry more", true};
+                return {item.unique ? "You already have it, or what it makes" : "You can't carry more", true};
             default:
                 return {"The game wouldn't add it", true};
             }
@@ -114,6 +114,9 @@ namespace trm::pages
         browser->secondary.many = true;
         browser->secondary.run = [browser](const xt::browse::Entry& entry, int count) -> xt::browse::Outcome {
             const auto item = items::Find(entry.key);
+            // The archetype stays on without its engram, and then nothing puts it right.
+            if (item && item->kind == items::Kind::Engram && items::Worn(*item))
+                return {"Put on another archetype first", true};
             const bool removed = item && items::Remove(*item, count);
             Refill(browser);
             return removed ? xt::browse::Outcome{"Removed"} : xt::browse::Outcome{"The game wouldn't remove it", true};

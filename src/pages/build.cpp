@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <vector>
 
 #include "game/items.h"
@@ -25,7 +26,8 @@ namespace trm::pages
             Unlocked,
             NotOwned,
             Locked,
-            Equipped,
+            Prime,
+            Sub,
         };
 
         struct Trait
@@ -50,6 +52,8 @@ namespace trm::pages
 
         void ReadTrait(const game::Shipped& asset)
         {
+            if (game::Cut(asset.name))
+                return;
             const auto type = game::LoadBlueprint(asset.package);
             const auto traitType = engine::FindClass("Trait");
             const auto defaults = type ? ue::Read<ue::UObject*>(type, xt::unreal::off::ClassDefaultObject) : nullptr;
@@ -103,8 +107,7 @@ namespace trm::pages
                     for (auto& asset : game::ShippedUnder(folder))
                         if (asset.type.ends_with("BlueprintGeneratedClass") &&
                             (asset.name.starts_with("Trait_") || asset.name.starts_with("Archetype_")) &&
-                            asset.name.find("_Base") == std::string::npos && !asset.name.ends_with("_UI_C") &&
-                            asset.package.find("/Traits/Extra/") == std::string::npos)
+                            asset.name.find("_Base") == std::string::npos && !asset.name.ends_with("_UI_C"))
                             waiting.push_back(std::move(asset));
                 std::ranges::reverse(waiting);
             }
@@ -126,6 +129,22 @@ namespace trm::pages
             return traits::All(game::Pawn());
         }
 
+        // The level the game shows, with what archetypes and gear add.
+        int LevelOf(const Learned* mine, const Trait& trait)
+        {
+            int level = mine ? mine->level : 0;
+            for (int i = 0; mine && i < mine->bonuses.Num; ++i)
+                level += mine->bonuses.Data[i].level;
+            return std::min(level, trait.most);
+        }
+
+        bool Has(const Trait& trait)
+        {
+            const auto learned = AllLearned();
+            const auto mine = Find(learned, trait);
+            return mine && !mine->onLoan;
+        }
+
         // What's put on to wear an archetype. Its levels are in the trait.
         std::string EngramOf(const Trait& trait)
         {
@@ -142,14 +161,17 @@ namespace trm::pages
                 if ((trait.sort == Class) != classes)
                     continue;
                 const auto mine = Find(learned, trait);
+                // Not every character gets to have one of these, so it's only listed once it's there.
+                if (!mine && trait.package.find("/Traits/Extra/") != std::string::npos)
+                    continue;
                 xt::browse::Entry entry;
                 entry.key = trait.key;
                 entry.name = trait.name;
                 entry.about = trait.about;
                 entry.category = classes ? 0 : trait.sort;
-                entry.values = {static_cast<float>(mine ? mine->level : 0), static_cast<float>(trait.most)};
+                entry.values = {static_cast<float>(LevelOf(mine, trait)), static_cast<float>(trait.most)};
                 const bool wearable = !classes || carried.contains(EngramOf(trait));
-                entry.state = !trait.licensed ? Locked : !mine || !wearable ? NotOwned : classes && mine->slot >= 0 ? Equipped : Unlocked;
+                entry.state = !trait.licensed ? Locked : !mine || mine->onLoan || !wearable ? NotOwned : classes && mine->slot >= 0 ? mine->slot == 0 ? Prime : Sub : Unlocked;
                 entries.push_back(std::move(entry));
             }
             browser->Set(std::move(entries));
@@ -160,14 +182,15 @@ namespace trm::pages
             return game::Return<int32_t>(Traits(), "GetAvailableTraitPoints").value_or(0);
         }
 
-        bool Unlock(const Trait& trait)
+        // The points for `level` come with it.
+        bool Unlock(const Trait& trait, int level)
         {
             // The game's own unlock takes a class that isn't loaded yet, laid out as a soft pointer.
             const auto type = game::LoadBlueprint(trait.package);
             const auto soft = type ? game::SoftClassOf(trait.package) : std::nullopt;
             return soft && game::Call(Traits(), "K2_UnlockTraitSoft", [&](game::Params& params) {
-                return params.Set("TraitBP", *soft) && params.Set("StartingLevel", trait.sort == Class ? 1 : 0);
-            }) && Find(AllLearned(), trait);
+                return params.Set("TraitBP", *soft) && params.Set("StartingLevel", static_cast<int32_t>(level));
+            }) && Has(trait);
         }
 
         xt::browse::Outcome Raise(const Trait& trait, int count)
@@ -177,12 +200,11 @@ namespace trm::pages
             const auto type = game::LoadBlueprint(trait.package);
             if (!type)
                 return {"The game doesn't have it", true};
-            if (!Find(AllLearned(), trait))
-                return Unlock(trait) ? xt::browse::Outcome{"Unlocked"} : xt::browse::Outcome{"The game wouldn't unlock it", true};
+            if (!Has(trait))
+                return Unlock(trait, 0) ? xt::browse::Outcome{"Unlocked"} : xt::browse::Outcome{"The game wouldn't unlock it", true};
             const auto level = [&trait] {
                 const auto learned = AllLearned();
-                const auto mine = Find(learned, trait);
-                return mine ? mine->level : 0;
+                return LevelOf(Find(learned, trait), trait);
             };
             const int before = level();
             if (before >= trait.most)
@@ -193,6 +215,37 @@ namespace trm::pages
                 game::Call(Traits(), "Purchase", [type](game::Params& params) { return params.Set<ue::UObject*>("TraitBP", type); });
             const int now = level();
             return now > before ? xt::browse::Outcome{std::format("Level {}", now)} : xt::browse::Outcome{"It can't go higher yet", true};
+        }
+
+        // Adds points past the game's limit. It only checks the limit here, so it goes back right after.
+        void AddPointsPastLimit(int count)
+        {
+            const auto component = Traits();
+            const auto offset = reflect::Offset("TraitsComponent", "MaxTraitPoints");
+            if (!component || !offset || count <= 0)
+                return;
+            auto* limit = reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(component) + *offset);
+            const int32_t before = *limit;
+            *limit = std::numeric_limits<int16_t>::max();
+            game::Call(component, "AddTraitPoints",
+                [count](game::Params& params) { return params.Set("Points", static_cast<int32_t>(count)); });
+            *limit = before;
+        }
+
+        // True when it went up. The points it's short of are added.
+        bool Max(const Trait& trait)
+        {
+            if (!trait.licensed)
+                return false;
+            const auto learned = AllLearned();
+            // The game sells no levels past the ones archetypes and gear add.
+            const int missing = trait.most - LevelOf(Find(learned, trait), trait);
+            if (!Has(trait))
+                return Unlock(trait, missing);
+            if (missing <= 0)
+                return false;
+            AddPointsPastLimit(missing - Points());
+            return !Raise(trait, missing).failed;
         }
 
         // The four every character starts with.
@@ -208,7 +261,7 @@ namespace trm::pages
             // It answers false even when it worked.
             if (soft)
                 game::Call(Traits(), "RemoveTrait", [&](game::Params& params) { return params.Set("TraitBP", *soft); });
-            const bool gone = !Find(AllLearned(), trait);
+            const bool gone = !Has(trait);
             return gone ? xt::browse::Outcome{"Removed"} : xt::browse::Outcome{"The game wouldn't remove it", true};
         }
 
@@ -222,7 +275,7 @@ namespace trm::pages
             {
                 const auto engram = items::Named(EngramOf(trait));
                 int added = 0;
-                const bool learned = Find(learnedNow, trait) || Unlock(trait);
+                const bool learned = Find(learnedNow, trait) || Unlock(trait, 0);
                 const bool given = engram && (items::Carried().contains(engram->className) || items::Give(*engram, 1, 0, added) == items::Gave::Yes);
                 return learned && given ? xt::browse::Outcome{"Unlocked"} : xt::browse::Outcome{"The game wouldn't unlock it", true};
             }
@@ -237,7 +290,7 @@ namespace trm::pages
                 const auto learned = AllLearned();
                 const auto mine = Find(learned, trait);
                 if (!mine || !mine->live)
-                    return {"Put it on first", true};
+                    return {"Put it on to level it up", true};
                 now = mine->level;
                 if (now >= to)
                     break;
@@ -252,11 +305,12 @@ namespace trm::pages
             return now > before ? xt::browse::Outcome{std::format("Level {}", now)} : xt::browse::Outcome{"The game wouldn't level it", true};
         }
 
-        xt::browse::Outcome Wear(const Trait& trait)
+        xt::browse::Outcome Wear(const Trait& trait, bool prime)
         {
             const auto engram = items::Named(EngramOf(trait));
-            return engram && items::PutOn(*engram) ? xt::browse::Outcome{"You're wearing it"}
-                                                   : xt::browse::Outcome{"The game won't let you put it on now", true};
+            return engram && items::PutOn(*engram, prime ? 0 : 1)
+                     ? xt::browse::Outcome{prime ? "It's your prime archetype now" : "It's your sub archetype now"}
+                     : xt::browse::Outcome{"The game won't let you put it on now", true};
         }
 
         xt::browse::Outcome Lower(const Trait& trait, int count)
@@ -266,6 +320,8 @@ namespace trm::pages
             const auto mine = Find(learned, trait);
             if (!type || !mine)
                 return {"You don't have it", true};
+            if (mine->onLoan)
+                return {"It comes from an archetype or item you have on", true};
             if (mine->level <= 0)
                 return Core(trait) ? xt::browse::Outcome{"No levels to take back", true} : Remove(trait);
             const int before = mine->level;
@@ -274,8 +330,7 @@ namespace trm::pages
             });
             const auto after = AllLearned();
             const auto still = Find(after, trait);
-            const int now = still ? still->level : 0;
-            return now < before ? xt::browse::Outcome{std::format("Level {}", now)} : xt::browse::Outcome{"Set by your archetype", true};
+            return !still || still->level < before ? xt::browse::Outcome{std::format("Level {}", LevelOf(still, trait))} : xt::browse::Outcome{"Set by your archetype", true};
         }
 
         void AddTraits(catalog::Page& page)
@@ -312,13 +367,23 @@ namespace trm::pages
             browser->bulk = {{"Unlock Missing", [browser, find](const std::vector<xt::browse::Entry>& shown, int) -> xt::browse::Outcome {
                                   int given = 0;
                                   for (const auto& entry : shown)
-                                      if (const auto trait = entry.state == NotOwned ? find(entry.key) : nullptr; trait && Unlock(*trait))
+                                      if (const auto trait = entry.state == NotOwned ? find(entry.key) : nullptr; trait && Unlock(*trait, 0))
                                           ++given;
                                   Refill(browser, false);
                                   return given ? xt::browse::Outcome{std::format("Unlocked {}", given)}
                                                : xt::browse::Outcome{"Nothing here is missing", true};
                               },
-                "Unlocks every missing trait in this list. It stays in your save.", "Every missing trait in the list"}};
+                "Unlocks every missing trait in this list. It stays in your save.", "Every missing trait in the list"},
+                {"Max All", [browser, find](const std::vector<xt::browse::Entry>& shown, int) -> xt::browse::Outcome {
+                     int maxed = 0;
+                     for (const auto& entry : shown)
+                         if (const auto trait = find(entry.key); trait && Max(*trait))
+                             ++maxed;
+                     Refill(browser, false);
+                     return maxed ? xt::browse::Outcome{std::format("Raised {}", maxed)} : xt::browse::Outcome{"Nothing here can go higher", true};
+                 },
+                    "Unlocks and maxes every trait in this list. It spends your trait points and adds the ones you're short, past the game's limit. It stays in your save.",
+                    "Every trait here, past the point limit"}};
             browser->lock = [](const xt::browse::Entry& entry) -> std::string { return entry.state == Locked ? "You don't own its DLC" : ""; };
             browser->wait = NeedsGame();
             browser->block = []() -> std::string { return game::Joined() ? "Only the host can use this" : ""; };
@@ -339,10 +404,10 @@ namespace trm::pages
             browser->categories = {{"Archetypes", "mask", "purple"}};
             browser->art = &pictures::Art;
             browser->columns = {{"Level", "", {}}, {"Highest", "", {}}};
-            browser->states = {"Unlocked", "Missing", "DLC Needed", "Equipped"};
+            browser->states = {"Unlocked", "Missing", "DLC Needed", "Prime", "Sub"};
             browser->primary.label = "Unlock or Level Up";
-            browser->primary.help = "With the perks and points of a level";
-            browser->primary.confirm = "It stays in your save.";
+            browser->primary.help = "Only the ones you have on level up";
+            browser->primary.confirm = "Missing ones unlock. Only the ones you have on level up. It stays in your save.";
             browser->primary.most = 10;
             browser->primary.many = true;
             browser->primary.run = [browser](const xt::browse::Entry& entry, int count) -> xt::browse::Outcome {
@@ -351,11 +416,14 @@ namespace trm::pages
                 Refill(browser, true);
                 return said;
             };
+            auto* place = catalog::Make<Choice>("build.archetypes.place", "Put On As", "The one there now comes off",
+                std::vector<std::string>{"Sub", "Prime"});
+            browser->picks = {place};
             browser->secondary.label = "Put On";
-            browser->secondary.help = "In your free slot, or as your main one";
-            browser->secondary.run = [browser](const xt::browse::Entry& entry, int) -> xt::browse::Outcome {
+            browser->secondary.help = "In place of your sub or prime one";
+            browser->secondary.run = [browser, place](const xt::browse::Entry& entry, int) -> xt::browse::Outcome {
                 const auto it = std::ranges::find(traits, entry.key, &Trait::key);
-                const auto said = it != traits.end() ? Wear(*it) : xt::browse::Outcome{"It's gone", true};
+                const auto said = it != traits.end() ? Wear(*it, place->Index() == 1) : xt::browse::Outcome{"It's gone", true};
                 Refill(browser, true);
                 return said;
             };
@@ -367,9 +435,9 @@ namespace trm::pages
                 const auto entry = browser->SelectedEntry();
                 return entry ? entry->state : -1;
             };
-            browser->run->block = Also(browser->run->block, [state]() -> std::string { return state() == Unlocked ? "Put it on first" : ""; });
-            browser->runSecond->block = Also(browser->runSecond->block, [state]() -> std::string {
-                return state() == NotOwned ? "Unlock it first" : state() == Equipped ? "You're wearing it" : "";
+            browser->run->block = Also(browser->run->block, [state]() -> std::string { return state() == Unlocked ? "Put it on to level it up" : ""; });
+            browser->runSecond->block = Also(browser->runSecond->block, [state, place]() -> std::string {
+                return state() == NotOwned ? "Unlock it first" : state() == (place->Index() == 1 ? Prime : Sub) ? "You're wearing it" : "";
             });
             browser->view->Pick(0);
             ticker::WhileMenuOpen([browser, pace = Pace(1000)]() mutable {
@@ -379,6 +447,15 @@ namespace trm::pages
                 if (pace.Due())
                     Refill(browser, true);
             });
+        }
+
+        Slider* SummonLimit()
+        {
+            auto* row = catalog::Make<Slider>("build.skills.summons", "Summon Limit", "Extra creatures for the Summoner", 0.0f, 10.0f, 1.0f, 0.0f, "");
+            row->text = [](float value) { return std::format("{}{:g}", value > 0 ? "+" : "", value); };
+            Hold(row, {{"Skill_SummonMinion_C", "MaxSummons"}},
+                [](Slider* slider, double original) { return original + slider->Value(); });
+            return row;
         }
 
         Button* PointsButton(const char* id, int count)
@@ -423,6 +500,7 @@ namespace trm::pages
         catalog::Add(tab, "Skills and Mods",
             {StatSlider("build.skills.cooldown", "Skill Cooldown", "Less is faster", "SkillCooldownMod", -80, 0, 5),
                 StatSlider("build.skills.duration", "Skill Duration", "How long skills last", "SkillDurationMod", 0, 500, 10),
+                SummonLimit(),
                 StatSlider("build.skills.cast", "Cast Speed", "How fast you use skills", "SkillCastingSpeedMod", 0, 200, 10),
                 StatSlider("build.skills.power", "Mod Power Generation", "Power from the damage you do", "WeaponPowerBuildUpMod", 0, 1000, 25),
                 StatSlider("build.skills.area", "Area Size", "How far blasts reach", "AOERangeMod", 0, 200, 10),

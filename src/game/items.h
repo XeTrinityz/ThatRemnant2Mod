@@ -57,7 +57,7 @@ namespace trm::items
     // Reads the one item when it isn't yet. Null for a name the game doesn't have.
     const Item* Named(std::string_view className);
 
-    // How many of each the player carries, by class name.
+    // How many of each the player carries, by class name. The mods built into their guns count too.
     std::unordered_map<std::string, int> Carried();
 
     enum class Gave
@@ -69,8 +69,9 @@ namespace trm::items
     // `added` gets how many fitted.
     Gave Give(const Item& item, int count, int level, int& added);
     bool Remove(const Item& item, int count);
-    // Puts on one that's carried, in a free slot of its kind or in the first one. False when the game won't.
-    bool PutOn(const Item& item);
+    bool Worn(const Item& item);
+    // Puts on one that's carried, in the `place`th slot of its kind, from 0. False when the game won't.
+    bool PutOn(const Item& item, int place);
 
     // The upgrade of the best one carried, by class name.
     std::unordered_map<std::string, int> Levels();

@@ -138,6 +138,9 @@ namespace trm::game
     // Loads a Blueprint class from its package, like "/Game/A/Thing" for Thing_C. Stalls the game while it reads.
     ue::UObject* LoadBlueprint(const std::string& package);
 
+    // Whether the game takes this item or trait off every character it loads. It cut them, but still has them.
+    bool Cut(std::string_view className);
+
     // An FName the engine finds or adds, through the game's own string library.
     std::optional<ue::FName> MakeName(std::wstring_view text);
 

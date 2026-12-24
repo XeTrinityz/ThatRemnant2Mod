@@ -56,6 +56,8 @@ namespace trm::players
     // Whether there's anything to refill. The game redraws its menus after every refill, so a row that keeps something
     // full asks these first.
     bool CoolingDown(ue::UObject* pawn);
+    // Gives the skills that summon a creature their charges back. They don't cool down while it's alive.
+    void FillSummons(ue::UObject* pawn);
     bool ModsShort(ue::UObject* pawn);
     bool PoolsShort(ue::UObject* pawn);
     // Puts someone's feet at a spot, or right beside it when there's no room or `beside` asks for it.

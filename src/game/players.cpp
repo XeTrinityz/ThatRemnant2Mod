@@ -5,10 +5,13 @@
 #include <atomic>
 #include <cmath>
 #include <format>
+#include <set>
+#include <string>
 
 #include "xt/unreal/engine.h"
 #include "game/game.h"
 #include "game/traits.h"
+#include "xt/core/log.h"
 
 namespace trm::players
 {
@@ -157,6 +160,32 @@ namespace trm::players
             return game::Read<ue::UObject*>(skill, "Actor", "Owner").value_or(nullptr) == pawn &&
                    game::Read<bool>(skill, "Useable_Cooldown_Base_C", "HasActiveCooldown").value_or(false);
         });
+    }
+
+    void FillSummons(ue::UObject* pawn)
+    {
+        const auto offset = reflect::Offset("Skill_C", "Charges");
+        for (const auto skill : offset ? game::Assets("Skill_C") : std::vector<ue::UObject*>{})
+        {
+            const auto name = engine::Name(reinterpret_cast<ue::UObject*>(ue::ClassOf(skill)));
+            if (!name.starts_with("Skill_Summon") || !name.ends_with("Minion_C") ||
+                game::Read<ue::UObject*>(skill, "Actor", "Owner").value_or(nullptr) != pawn)
+                continue;
+            auto& charges = *reinterpret_cast<int32_t*>(reinterpret_cast<uint8_t*>(skill) + *offset);
+            const int32_t before = charges, most = game::Read<int32_t>(skill, "Skill_C", "MaxCharges").value_or(0);
+            if (before >= most)
+                continue;
+            game::Call(skill, "AddCharge");
+            const int32_t added = charges;
+            if (added <= before)
+            {
+                charges = most;
+                game::Call(skill, "OnRep_Charges");
+            }
+            static std::set<std::string> logged;
+            if (logged.insert(name).second)
+                log::Info("{} charges {} of {}, {} after AddCharge, {} now", name, before, most, added, charges);
+        }
     }
 
     bool ModsShort(ue::UObject* pawn)

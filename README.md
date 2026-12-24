@@ -10,7 +10,7 @@ The menu has a page for each part of the game.
 
 - Player: health, stamina, relic charges, cooldowns, refills, speed and flying.
 - Weapons: ammo, reloads, fire rate, melee speed, one-hit kills, recoil, spread and sway.
-- Build: 22 bonuses to add to your stats, every archetype and trait, and trait points.
+- Build: 23 bonuses to add to your stats, every archetype and trait, and trait points.
 - Items: a list of the game's items with their own pictures, to give, upgrade or remove.
 - World: what your campaign or adventure rolled and which of it you own, difficulty, enemies, game speed, the map, and markers for what's around you.
 - Travel: teleport to anything the markers can find or to a spot you marked, or go to Ward 13 or the last World Stone.
