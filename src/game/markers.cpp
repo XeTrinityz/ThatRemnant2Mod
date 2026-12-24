@@ -159,6 +159,17 @@ namespace trm::markers
             return it->second;
         }
 
+        // Townsfolk have no name of their own. Their class is one like Town Earl or Child Jerome Old Ward.
+        std::string FirstName(std::string name)
+        {
+            for (const std::string_view start : {"Town ", "Child "})
+                if (name.starts_with(start))
+                    name.erase(0, start.size());
+            if (constexpr std::string_view End = " Old Ward"; name.ends_with(End))
+                name.erase(name.size() - End.size());
+            return name;
+        }
+
         bool OnGround(ue::UObject* item)
         {
             return game::Read<bool>(item, "Item", "bOnGround").value_or(false) &&
@@ -208,7 +219,7 @@ namespace trm::markers
                     return std::pair{Kind::Enemy, PersonName(object)};
                 if (game::ComponentsOf(object, "NPCDialogueComponent_C").empty())
                     return std::nullopt;
-                return std::pair{Kind::Person, PersonName(object)};
+                return std::pair{Kind::Person, FirstName(PersonName(object))};
             }
             case Kind::Gear:
                 if (!OnGround(object))
