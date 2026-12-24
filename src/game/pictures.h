@@ -1,25 +1,18 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "xt/ui/icons.h"
-#include "xt/unreal/ue.h"
 #include "trm.h"
 
 // The game's own icons for the lists. The engine draws them on a canvas nobody sees and the pixels are read back from it,
 // so nothing has to be taken out of the paks.
 namespace trm::pictures
 {
-    struct Tint
-    {
-        float red = 1;
-        float green = 1;
-        float blue = 1;
-        float alpha = 1;
-    };
-
-    // Game thread. Has a Texture2D drawn for a list entry. Nothing happens for a null one.
-    void Want(uint64_t key, ue::UObject* texture, const Tint& tint = {});
+    // Game thread. Has the icon of the Blueprint in `package` drawn for a list entry. `property` is the class's field that
+    // holds it. Nothing happens for one without an icon.
+    void Want(uint64_t key, const std::string& package, const char* className, const char* property);
     // Shows the picture of `of` for `key` too.
     void Share(uint64_t key, uint64_t of);
     // Game thread, every tick.

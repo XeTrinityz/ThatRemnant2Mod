@@ -70,11 +70,22 @@ namespace trm::items
         {
             int32_t id;
             ue::UObject* type;
-            uint8_t flags[8];
+            uint8_t flags[4];
+            // -1 when it isn't on.
+            int32_t slot;
             ue::UObject* instance;
             ue::UObject* equipped;
         };
-        static_assert(sizeof(Held) == 0x28);
+        static_assert(sizeof(Held) == 0x28 && offsetof(Held, slot) == 0x14);
+
+        // GunfireRuntime.EquipmentSlot.
+        struct Slot
+        {
+            uint8_t name[0x20];
+            ue::UObject* type;
+            uint8_t rest[0x40];
+        };
+        static_assert(sizeof(Slot) == 0x68);
 
         // One without a count is one.
         int CountOf(const Held& held)
@@ -178,7 +189,7 @@ namespace trm::items
             item.unique = game::Read<bool>(defaults, "Item", "Unique").value_or(false);
             item.licensed = Licensed(type);
             item.topLevel = TopLevel(defaults, item.kind);
-            pictures::Want(item.key, game::Read<ue::UObject*>(defaults, "Item", "Icon").value_or(nullptr));
+            pictures::Want(item.key, item.package, "Item", "Icon");
             byKey[item.key] = all.size();
             all.push_back(std::move(item));
         }
@@ -274,6 +285,34 @@ namespace trm::items
             }
         }
         return removed;
+    }
+
+    bool PutOn(const Item& item)
+    {
+        const auto bags = Bags();
+        const auto type = game::LoadBlueprint(item.package);
+        const auto defaults = type ? ue::Read<ue::UObject*>(type, xt::unreal::off::ClassDefaultObject) : nullptr;
+        const auto sort = game::Read<ue::UObject*>(defaults, "Item", "Type").value_or(nullptr);
+        const auto held = game::List<Held>(bags, "InventoryComponent", "Items");
+        const auto mine = std::ranges::find(held, type, &Held::type);
+        if (!type || !sort || mine == held.end())
+            return false;
+        if (mine->slot >= 0)
+            return true;
+        std::vector<int32_t> free, taken;
+        const auto slots = game::List<Slot>(bags, "InventoryComponent", "EquipmentSlots");
+        for (int32_t i = 0; i < static_cast<int32_t>(slots.size()); ++i)
+            if (slots[static_cast<size_t>(i)].type == sort)
+                (std::ranges::find(held, i, &Held::slot) == held.end() ? free : taken).push_back(i);
+        free.insert(free.end(), taken.begin(), taken.end());
+        for (const int32_t slot : free)
+        {
+            const auto where = [&](game::Params& params) { return params.Set("ItemId", mine->id) && params.Set("SlotIndex", slot); };
+            if (game::Return<bool>(bags, "CanEquipItemByID", where).value_or(false) &&
+                game::Return<bool>(bags, "EquipItemByID", where).value_or(false))
+                return true;
+        }
+        return false;
     }
 
     std::unordered_map<std::string, int> Levels()

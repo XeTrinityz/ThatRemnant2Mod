@@ -138,13 +138,13 @@ namespace trm::pages
         auto* cooldowns = catalog::Make<Toggle>("player.survival.cooldowns", "No Skill Cooldowns", "Use skills again right away");
         Lock(*cooldowns);
         cooldowns->tick = [pace = Pace(500)]() mutable {
-            if (pace.Due())
+            if (pace.Due() && players::CoolingDown(game::Pawn()))
                 players::Replenish(game::Pawn(), {"Cooldowns"});
         };
         auto* power = catalog::Make<Toggle>("player.survival.mods", "Unlimited Mod Power", "Use weapon mods again right away");
         Lock(*power);
         power->tick = [pace = Pace(500)]() mutable {
-            if (pace.Due() && !players::ModRunning(game::Pawn()))
+            if (pace.Due() && players::ModsShort(game::Pawn()) && !players::ModRunning(game::Pawn()))
                 players::Replenish(game::Pawn(), {"ModPower"});
         };
 

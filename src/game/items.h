@@ -69,6 +69,8 @@ namespace trm::items
     // `added` gets how many fitted.
     Gave Give(const Item& item, int count, int level, int& added);
     bool Remove(const Item& item, int count);
+    // Puts on one that's carried, in a free slot of its kind or in the first one. False when the game won't.
+    bool PutOn(const Item& item);
 
     // The upgrade of the best one carried, by class name.
     std::unordered_map<std::string, int> Levels();

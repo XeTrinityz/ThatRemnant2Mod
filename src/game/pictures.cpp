@@ -4,6 +4,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -40,11 +41,22 @@ namespace trm::pictures
             uint8_t red;
             uint8_t alpha;
         };
+        struct Colour
+        {
+            float red;
+            float green;
+            float blue;
+            float alpha;
+        };
+        constexpr Colour White{1, 1, 1, 1};
+        constexpr Colour Clear{0, 0, 0, 0};
         struct Asked
         {
             uint64_t key;
+            std::string package;
+            const char* className;
+            const char* property;
             engine::Weak texture;
-            Tint tint;
             int width = 0;
             int height = 0;
         };
@@ -70,16 +82,25 @@ namespace trm::pictures
                 constexpr uint8_t Rgba8Srgb = 3;
                 canvas = engine::MakeWeak(game::Return<ue::UObject*>(library, "CreateRenderTarget2D", [world](game::Params& params) {
                     return params.Set<ue::UObject*>("WorldContextObject", world) && params.Set("Width", Side) && params.Set("Height", Side) &&
-                           params.Set("Format", Rgba8Srgb) && params.Set("ClearColor", Tint{0, 0, 0, 0});
+                           params.Set("Format", Rgba8Srgb) && params.Set("ClearColor", Clear);
                 }).value_or(nullptr));
             }
             return canvas.Get();
+        }
+
+        ue::UObject* IconOf(const Asked& one)
+        {
+            const auto type = game::LoadBlueprint(one.package);
+            const auto defaults = type ? ue::Read<ue::UObject*>(type, xt::unreal::off::ClassDefaultObject) : nullptr;
+            return game::Read<ue::UObject*>(defaults, one.className, one.property).value_or(nullptr);
         }
 
         // Fits a texture in a cell and remembers how much of the cell it takes.
         bool DrawOne(ue::UObject* on, Asked& one, size_t cell)
         {
             const auto texture = one.texture.Get();
+            if (!texture)
+                return false;
             const int width = game::Return<int32_t>(texture, "Blueprint_GetSizeX").value_or(0);
             const int height = game::Return<int32_t>(texture, "Blueprint_GetSizeY").value_or(0);
             if (width <= 0 || height <= 0)
@@ -94,7 +115,7 @@ namespace trm::pictures
             return game::Call(on, "K2_DrawTexture", [&](game::Params& params) {
                 return params.Set("RenderTexture", texture) && params.Set("ScreenPosition", at) && params.Set("ScreenSize", size) &&
                        params.Set("CoordinatePosition", Vector2{0, 0}) && params.Set("CoordinateSize", Vector2{1, 1}) &&
-                       params.Set("RenderColor", one.tint) && params.Set("BlendMode", Opaque) && params.Set("PivotPoint", Vector2{0.5, 0.5});
+                       params.Set("RenderColor", White) && params.Set("BlendMode", Opaque) && params.Set("PivotPoint", Vector2{0.5, 0.5});
             });
         }
 
@@ -131,10 +152,13 @@ namespace trm::pictures
         }
     }
 
-    void Want(uint64_t key, ue::UObject* texture, const Tint& tint)
+    void Want(uint64_t key, const std::string& package, const char* className, const char* property)
     {
+        Asked one{key, package, className, property, {}};
+        const auto texture = IconOf(one);
         if (!texture)
             return;
+        one.texture = engine::MakeWeak(texture);
         {
             std::scoped_lock guard(lock);
             if (!images.try_emplace(key).second)
@@ -142,7 +166,7 @@ namespace trm::pictures
         }
         if (waiting.empty())
             since = GetTickCount64();
-        waiting.push_back({key, engine::MakeWeak(texture), tint});
+        waiting.push_back(std::move(one));
     }
 
     void Share(uint64_t key, uint64_t of)
@@ -168,8 +192,12 @@ namespace trm::pictures
         ue::UObject* context = nullptr;
         if (target)
         {
+            // The game can drop an icon it isn't using while it waits here. Loading isn't allowed once drawing has begun.
+            for (auto& one : batch)
+                if (!one.texture.Get())
+                    one.texture = engine::MakeWeak(IconOf(one));
             game::Call(library, "ClearRenderTarget2D", [&](game::Params& params) {
-                return params.Set("WorldContextObject", world) && params.Set("TextureRenderTarget", target) && params.Set("ClearColor", Tint{0, 0, 0, 0});
+                return params.Set("WorldContextObject", world) && params.Set("TextureRenderTarget", target) && params.Set("ClearColor", Clear);
             });
             game::Call(library, "BeginDrawCanvasToRenderTarget", [&](game::Params& params) {
                 return params.Set("WorldContextObject", world) && params.Set("TextureRenderTarget", target);

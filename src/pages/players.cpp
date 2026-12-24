@@ -204,8 +204,11 @@ namespace trm::pages
                     for (const auto& player : Others())
                         if (player.pawn)
                         {
-                            players::Replenish(player.pawn, {"Ammo", "DragonHearts", "Cooldowns"});
-                            if (!players::ModRunning(player.pawn))
+                            if (players::PoolsShort(player.pawn))
+                                players::Replenish(player.pawn, {"Ammo", "DragonHearts"});
+                            if (players::CoolingDown(player.pawn))
+                                players::Replenish(player.pawn, {"Cooldowns"});
+                            if (players::ModsShort(player.pawn) && !players::ModRunning(player.pawn))
                                 players::Replenish(player.pawn, {"ModPower"});
                         }
             };

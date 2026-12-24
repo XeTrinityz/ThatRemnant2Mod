@@ -62,7 +62,9 @@ namespace trm::game
 
     ue::UObject* Pawn()
     {
-        return Follow(Controller(), "Controller", "Pawn");
+        const auto pawn = Follow(Controller(), "Controller", "Pawn");
+        const auto type = pawn ? engine::FindClass("Character_Master_Player_C") : nullptr;
+        return type && engine::IsA(pawn, type) ? pawn : nullptr;
     }
 
     ue::UObject* Movement()

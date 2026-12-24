@@ -98,6 +98,7 @@ namespace trm::pages
         browser->primary.label = "Give or Upgrade";
         browser->primary.help = "Upgrades the one you have";
         browser->primary.most = 100;
+        browser->primary.many = true;
         browser->primary.run = [browser](const xt::browse::Entry& entry, int count) -> xt::browse::Outcome {
             const auto item = items::Find(entry.key);
             if (!item)
@@ -110,6 +111,7 @@ namespace trm::pages
         browser->secondary.help = "Takes it out of your bags";
         browser->secondary.confirm = "It's gone for good, with its upgrades.";
         browser->secondary.most = 100;
+        browser->secondary.many = true;
         browser->secondary.run = [browser](const xt::browse::Entry& entry, int count) -> xt::browse::Outcome {
             const auto item = items::Find(entry.key);
             const bool removed = item && items::Remove(*item, count);
@@ -126,19 +128,29 @@ namespace trm::pages
                           },
             "One of each missing item in this list. It stays in your save.", "One of each missing item in the list"},
             {"Upgrade Owned", [browser](const std::vector<xt::browse::Entry>& shown, int) -> xt::browse::Outcome {
+                 if (Level() == 0)
+                     return {"Pick an upgrade level first", true};
                  int raised = 0;
+                 bool any = false;
                  for (const auto& entry : shown)
-                     if (const auto item = entry.state == Owned ? items::Find(entry.key) : nullptr; item && items::Upgrade(*item, Level()))
-                         ++raised;
+                 {
+                     const auto item = entry.state == Owned ? items::Find(entry.key) : nullptr;
+                     if (!item || !item->topLevel)
+                         continue;
+                     any = true;
+                     raised += items::Upgrade(*item, Level());
+                 }
                  Refill(browser);
-                 return raised ? xt::browse::Outcome{std::format("Upgraded {}", raised)} : xt::browse::Outcome{"Nothing here can go higher", true};
+                 if (!any)
+                     return {"Only weapons and mutators have upgrades", true};
+                 return raised ? xt::browse::Outcome{std::format("Upgraded {}", raised)} : xt::browse::Outcome{"Already at that level or higher", true};
              },
                 "Everything you own in this list goes up to the upgrade level you picked. It stays in your save.", "To the upgrade level you picked"}};
         browser->wait = NeedsGame();
         browser->block = []() -> std::string { return game::Joined() ? "Only the host can use this" : ""; };
         browser->lock = [](const xt::browse::Entry& entry) -> std::string { return entry.state == Locked ? "You don't own its DLC" : ""; };
-        levels = catalog::Make<Choice>("items.all.level", "Upgrade Level", "Stops at the highest each can have",
-            std::vector<std::string>{"New", "+5", "+10", "+15", "+20"});
+        levels = catalog::Make<Choice>("items.all.level", "Upgrade Level", "For weapons and mutators",
+            std::vector<std::string>{"+0", "+5", "+10", "+15", "+20"});
         browser->picks = {levels};
         catalog::AddBrowser(page, "All Items", browser);
         browser->view->Pick(0);

@@ -4,6 +4,7 @@
 #include <array>
 #include <vector>
 
+#include "game/items.h"
 #include "game/pictures.h"
 #include "game/traits.h"
 #include "pages/common.h"
@@ -86,7 +87,7 @@ namespace trm::pages
             trait.licensed = game::Return<bool>(game::Defaults("EntitlementType"), "IsLicensedClass", [type](game::Params& params) {
                 return params.Set<ue::UObject*>("WorldContextObject", engine::World()) && params.Set<ue::UObject*>("Class", type);
             }).value_or(true);
-            pictures::Want(trait.key, game::Read<ue::UObject*>(defaults, "ActorModifier", "Icon").value_or(nullptr));
+            pictures::Want(trait.key, trait.package, "ActorModifier", "Icon");
             traits.push_back(std::move(trait));
         }
 
@@ -125,9 +126,16 @@ namespace trm::pages
             return traits::All(game::Pawn());
         }
 
+        // What's put on to wear an archetype. Its levels are in the trait.
+        std::string EngramOf(const Trait& trait)
+        {
+            return "Engram_" + trait.className.substr(std::string_view("Archetype_").size());
+        }
+
         void Refill(Browser* browser, bool classes)
         {
             const auto learned = AllLearned();
+            const auto carried = classes ? items::Carried() : std::unordered_map<std::string, int>{};
             std::vector<xt::browse::Entry> entries;
             for (const auto& trait : traits)
             {
@@ -140,7 +148,8 @@ namespace trm::pages
                 entry.about = trait.about;
                 entry.category = classes ? 0 : trait.sort;
                 entry.values = {static_cast<float>(mine ? mine->level : 0), static_cast<float>(trait.most)};
-                entry.state = !trait.licensed ? Locked : !mine ? NotOwned : classes && mine->slot >= 0 ? Equipped : Unlocked;
+                const bool wearable = !classes || carried.contains(EngramOf(trait));
+                entry.state = !trait.licensed ? Locked : !mine || !wearable ? NotOwned : classes && mine->slot >= 0 ? Equipped : Unlocked;
                 entries.push_back(std::move(entry));
             }
             browser->Set(std::move(entries));
@@ -157,7 +166,7 @@ namespace trm::pages
             const auto type = game::LoadBlueprint(trait.package);
             const auto soft = type ? game::SoftClassOf(trait.package) : std::nullopt;
             return soft && game::Call(Traits(), "K2_UnlockTraitSoft", [&](game::Params& params) {
-                return params.Set("TraitBP", *soft) && params.Set("StartingLevel", 0);
+                return params.Set("TraitBP", *soft) && params.Set("StartingLevel", trait.sort == Class ? 1 : 0);
             }) && Find(AllLearned(), trait);
         }
 
@@ -208,19 +217,29 @@ namespace trm::pages
         {
             if (!trait.licensed)
                 return {"You don't own its DLC", true};
-            if (!Find(AllLearned(), trait))
-                return Unlock(trait) ? xt::browse::Outcome{"Unlocked"} : xt::browse::Outcome{"The game wouldn't unlock it", true};
-            int before = -1, now = 0;
-            for (int i = 0; i <= count; ++i)
+            const auto learnedNow = AllLearned();
+            if (!Find(learnedNow, trait) || !items::Carried().contains(EngramOf(trait)))
+            {
+                const auto engram = items::Named(EngramOf(trait));
+                int added = 0;
+                const bool learned = Find(learnedNow, trait) || Unlock(trait);
+                const bool given = engram && (items::Carried().contains(engram->className) || items::Give(*engram, 1, 0, added) == items::Gave::Yes);
+                return learned && given ? xt::browse::Outcome{"Unlocked"} : xt::browse::Outcome{"The game wouldn't unlock it", true};
+            }
+            const int before = Find(learnedNow, trait)->level;
+            if (before >= trait.most)
+                return {"Already at its highest", true};
+            const int to = std::min(before + count, trait.most);
+            int now = before;
+            // With two worn the game splits what each one gets, so a level can take several goes.
+            for (int goes = 0; goes < 40 * count; ++goes)
             {
                 const auto learned = AllLearned();
                 const auto mine = Find(learned, trait);
                 if (!mine || !mine->live)
                     return {"Put it on first", true};
                 now = mine->level;
-                if (before < 0)
-                    before = now;
-                if (i == count || now >= trait.most)
+                if (now >= to)
                     break;
                 const auto needed = game::Return<int32_t>(mine->live, "GetRequiredExperienceForLevel", [now](game::Params& params) {
                     return params.Set<ue::UObject*>("Actor", game::Pawn()) && params.Set("TargetLevel", static_cast<int32_t>(now));
@@ -228,9 +247,16 @@ namespace trm::pages
                 if (!needed)
                     return {"Not available in this version", true};
                 game::Call(mine->live, "OnExperience",
-                    [&](game::Params& params) { return params.Set("Experience", std::max(*needed - mine->data, 1)); });
+                    [&](game::Params& params) { return params.Set("Experience", std::max(*needed - mine->data, 2)); });
             }
-            return now > before ? xt::browse::Outcome{std::format("Level {}", now)} : xt::browse::Outcome{"Already at its highest", true};
+            return now > before ? xt::browse::Outcome{std::format("Level {}", now)} : xt::browse::Outcome{"The game wouldn't level it", true};
+        }
+
+        xt::browse::Outcome Wear(const Trait& trait)
+        {
+            const auto engram = items::Named(EngramOf(trait));
+            return engram && items::PutOn(*engram) ? xt::browse::Outcome{"You're wearing it"}
+                                                   : xt::browse::Outcome{"The game won't let you put it on now", true};
         }
 
         xt::browse::Outcome Lower(const Trait& trait, int count)
@@ -266,6 +292,7 @@ namespace trm::pages
             browser->primary.label = "Unlock or Raise";
             browser->primary.help = "A level costs a trait point";
             browser->primary.most = 10;
+            browser->primary.many = true;
             browser->primary.run = [browser, find](const xt::browse::Entry& entry, int count) -> xt::browse::Outcome {
                 const auto trait = find(entry.key);
                 const auto said = trait ? Raise(*trait, count) : xt::browse::Outcome{"It's gone", true};
@@ -275,6 +302,7 @@ namespace trm::pages
             browser->secondary.label = "Lower or Remove";
             browser->secondary.help = "Gives the points back, for free";
             browser->secondary.most = 10;
+            browser->secondary.many = true;
             browser->secondary.run = [browser, find](const xt::browse::Entry& entry, int count) -> xt::browse::Outcome {
                 const auto trait = find(entry.key);
                 const auto said = trait ? Lower(*trait, count) : xt::browse::Outcome{"It's gone", true};
@@ -316,18 +344,33 @@ namespace trm::pages
             browser->primary.help = "With the perks and points of a level";
             browser->primary.confirm = "It stays in your save.";
             browser->primary.most = 10;
+            browser->primary.many = true;
             browser->primary.run = [browser](const xt::browse::Entry& entry, int count) -> xt::browse::Outcome {
                 const auto it = std::ranges::find(traits, entry.key, &Trait::key);
                 const auto said = it != traits.end() ? LevelUp(*it, count) : xt::browse::Outcome{"It's gone", true};
                 Refill(browser, true);
                 return said;
             };
-            browser->lock = [](const xt::browse::Entry& entry) -> std::string {
-                return entry.state == Locked ? "You don't own its DLC" : entry.state == Unlocked ? "Put it on first" : "";
+            browser->secondary.label = "Put On";
+            browser->secondary.help = "In your free slot, or as your main one";
+            browser->secondary.run = [browser](const xt::browse::Entry& entry, int) -> xt::browse::Outcome {
+                const auto it = std::ranges::find(traits, entry.key, &Trait::key);
+                const auto said = it != traits.end() ? Wear(*it) : xt::browse::Outcome{"It's gone", true};
+                Refill(browser, true);
+                return said;
             };
+            browser->lock = [](const xt::browse::Entry& entry) -> std::string { return entry.state == Locked ? "You don't own its DLC" : ""; };
             browser->wait = NeedsGame();
             browser->block = []() -> std::string { return game::Joined() ? "Only the host can use this" : ""; };
             catalog::AddBrowser(page, "Archetypes", browser);
+            const auto state = [browser] {
+                const auto entry = browser->SelectedEntry();
+                return entry ? entry->state : -1;
+            };
+            browser->run->block = Also(browser->run->block, [state]() -> std::string { return state() == Unlocked ? "Put it on first" : ""; });
+            browser->runSecond->block = Also(browser->runSecond->block, [state]() -> std::string {
+                return state() == NotOwned ? "Unlock it first" : state() == Equipped ? "You're wearing it" : "";
+            });
             browser->view->Pick(0);
             ticker::WhileMenuOpen([browser, pace = Pace(1000)]() mutable {
                 if (!browser->Listed() || !game::HasSave())

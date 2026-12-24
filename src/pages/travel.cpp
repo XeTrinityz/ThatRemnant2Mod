@@ -95,6 +95,7 @@ namespace trm::pages
             };
             browser->secondary.label = "Forget Spot";
             browser->secondary.help = "Takes it off the list";
+            browser->secondary.many = true;
             browser->secondary.run = [browser](const xt::browse::Entry& entry, int) -> xt::browse::Outcome {
                 std::erase_if(spots, [&entry](const Spot& spot) { return static_cast<uint64_t>(spot.number) == entry.key; });
                 Refill(browser);

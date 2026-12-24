@@ -53,6 +53,11 @@ namespace trm::players
     bool Replenish(ue::UObject* pawn, const std::vector<const char*>& what);
     // Filling the power up also ends a mod that's running.
     bool ModRunning(ue::UObject* pawn);
+    // Whether there's anything to refill. The game redraws its menus after every refill, so a row that keeps something
+    // full asks these first.
+    bool CoolingDown(ue::UObject* pawn);
+    bool ModsShort(ue::UObject* pawn);
+    bool PoolsShort(ue::UObject* pawn);
     // Puts someone's feet at a spot, or right beside it when there's no room or `beside` asks for it.
     bool Move(ue::UObject* pawn, ue::FVector to, bool beside = false);
     // Where someone's feet are.

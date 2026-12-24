@@ -50,6 +50,7 @@ namespace trm::pages
             };
             browser->secondary.label = "Delete";
             browser->secondary.help = "Only this copy";
+            browser->secondary.many = true;
             browser->secondary.confirm = "The backup is gone for good.";
             browser->secondary.run = [browser](const xt::browse::Entry& entry, int) -> xt::browse::Outcome {
                 const bool gone = saves::Delete(entry.name);

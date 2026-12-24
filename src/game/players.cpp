@@ -1,6 +1,7 @@
 #include "game/players.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <format>
@@ -148,6 +149,34 @@ namespace trm::players
             if (game::Read<ue::UObject*>(gun, "Actor", "Owner").value_or(nullptr) == pawn && game::Return<bool>(gun, "IsModActive").value_or(false))
                 return true;
         return false;
+    }
+
+    bool CoolingDown(ue::UObject* pawn)
+    {
+        return std::ranges::any_of(game::Assets("Skill_C"), [pawn](ue::UObject* skill) {
+            return game::Read<ue::UObject*>(skill, "Actor", "Owner").value_or(nullptr) == pawn &&
+                   game::Read<bool>(skill, "Useable_Cooldown_Base_C", "HasActiveCooldown").value_or(false);
+        });
+    }
+
+    bool ModsShort(ue::UObject* pawn)
+    {
+        return std::ranges::any_of(game::Assets("RemnantRangedWeapon"), [pawn](ue::UObject* gun) {
+            if (game::Read<ue::UObject*>(gun, "Actor", "Owner").value_or(nullptr) != pawn)
+                return false;
+            const auto mod = game::Return<ue::UObject*>(gun, "GetWeaponMod").value_or(nullptr);
+            const auto most = mod ? game::Return<int32_t>(mod, "GetMaxCharges") : std::nullopt;
+            return most && game::Return<uint8_t>(gun, "GetCharges").value_or(0) < *most;
+        });
+    }
+
+    bool PoolsShort(ue::UObject* pawn)
+    {
+        return std::ranges::any_of(std::array{"HandGunAmmo", "LongGunAmmo", "SpecialAmmo", "HeavyWeaponAmmo", "DragonHearts"}, [pawn](const char* name) {
+            const auto pool = game::Read<ue::UObject*>(pawn, "Character_Master_Player_C", name).value_or(nullptr);
+            const auto most = pool ? game::Return<float>(pool, "GetValueMax") : std::nullopt;
+            return most && game::Read<float>(pool, "VitalityComponent", "Value").value_or(*most) < *most;
+        });
     }
 
     std::optional<ue::FVector> Feet(ue::UObject* pawn)

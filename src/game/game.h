@@ -20,6 +20,7 @@ namespace trm::game
     ue::UObject* GameMode();
     ue::UObject* Instance();
     ue::UObject* Controller();
+    // The player's character. Null in the main menu, where the pawn is a plain one without its fields.
     ue::UObject* Pawn();
     ue::UObject* Movement();
     // The game's settings, the ones its options screen writes.
