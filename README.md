@@ -70,6 +70,8 @@ Everything lives in `Win64\plugins\ThatRemnant2Mod`.
 - `saves` holds the backups you make in Tools. Restoring one puts every character back when you next start the game, and what you have then is backed up first.
 - `logs\ThatRemnant2Mod.log` is this run. `logs\ThatRemnant2Mod.prev.log` is the run before.
 
+When the game starts, the mod asks GitHub if there's a newer version and tells you if there is. It never downloads anything. Turn it off with Check for Updates in Settings, on the About tab.
+
 ## Other mods
 
 The mod changes no game files. A pak mod or script that changes the same value as a row can clash with it, so leave that row alone or take the other mod out.
