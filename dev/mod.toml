@@ -1,0 +1,18 @@
+# What xtkit's dev/pack.py puts in the release zip.
+name = "That Remnant 2 Mod"
+folder = "Remnant2/Binaries/Win64"
+exe = "Remnant2-Win64-Shipping.exe"
+install = '''
+That Remnant 2 Mod {version} for Remnant II (Steam)
+
+1. Copy the Remnant2 folder from this zip into your Remnant2 folder and let it merge.
+   You end up with winmm.dll next to Remnant2-Win64-Shipping.exe in Remnant2\Binaries\Win64,
+   and plugins\ThatRemnant2Mod.asi beside it.
+   If another mod already gave you an ASI loader, keep yours and copy only the plugins folder.
+2. Start the game. Press F1 to open the menu, or press both sticks in on a controller.
+
+Settings, logs and save backups are kept in plugins\ThatRemnant2Mod.
+To remove the mod, delete plugins\ThatRemnant2Mod.asi and the plugins\ThatRemnant2Mod folder.
+Copy your backups out of plugins\ThatRemnant2Mod\saves first if you want to keep them.
+Delete winmm.dll too, unless another mod uses it.
+'''
