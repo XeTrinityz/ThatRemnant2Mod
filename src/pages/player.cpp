@@ -42,7 +42,7 @@ namespace trm::pages
                     if (std::string_view(what.front()) == "Health")
                         players::StandUp(game::Pawn());
                     if (!players::Replenish(game::Pawn(), what))
-                        Alert(L"Not available in this version");
+                        Alert(L"Not in this game version. Check for an update");
                 });
             });
             Lock(*row);
@@ -66,8 +66,8 @@ namespace trm::pages
         // Moves the player along the camera with the game's own movement input, so it works on keys and sticks alike.
         Toggle* Fly()
         {
-            auto* row = catalog::Make<Toggle>("player.movement.fly", "Fly", "Where you look, through walls");
-            auto* speed = catalog::Make<Slider>("player.movement.flyspeed", "Fly Speed", "Metres a second", 2.0f, 60.0f, 2.0f, 14.0f, " m/s");
+            auto* row = catalog::Make<Toggle>("player.movement.fly", "Noclip", "Where you look, through walls");
+            auto* speed = catalog::Make<Slider>("player.movement.flyspeed", "Noclip Speed", "Metres a second", 2.0f, 60.0f, 2.0f, 14.0f, " m/s");
             row->options.push_back(speed);
             row->saved = false;
             Lock(*row);
@@ -123,7 +123,7 @@ namespace trm::pages
         auto& page = catalog::AddPage("Player", "user");
         auto& tab = catalog::AddTab(page, "Survival");
 
-        auto* god = catalog::Make<Toggle>("player.survival.god", "God Mode", "Nothing hurts you");
+        auto* god = catalog::Make<Toggle>("player.survival.god", "Invincibility", "Nothing hurts you");
         Lock(*god);
         god->tick = [pace = Pace(250)]() mutable {
             if (!pace.Due())
@@ -135,7 +135,7 @@ namespace trm::pages
         god->restore = [] { players::Protect(game::Pawn(), false); };
 
         // The game has a flag to switch cooldowns off, but nothing in the shipped game reads it.
-        auto* cooldowns = catalog::Make<Toggle>("player.survival.cooldowns", "No Skill Cooldowns", "Use skills again right away");
+        auto* cooldowns = catalog::Make<Toggle>("player.survival.cooldowns", "No Cooldowns", "Use skills again right away");
         Lock(*cooldowns);
         cooldowns->tick = [pace = Pace(500)]() mutable {
             if (!pace.Due())
@@ -144,7 +144,7 @@ namespace trm::pages
                 players::Replenish(game::Pawn(), {"Cooldowns"});
             players::FillSummons(game::Pawn());
         };
-        auto* power = catalog::Make<Toggle>("player.survival.mods", "Unlimited Mod Power", "Use weapon mods again right away");
+        auto* power = catalog::Make<Toggle>("player.survival.mods", "Infinite Mod Power", "Use weapon mods again right away");
         Lock(*power);
         power->tick = [pace = Pace(500)]() mutable {
             if (pace.Due() && players::ModsShort(game::Pawn()) && !players::ModRunning(game::Pawn()))
@@ -152,8 +152,8 @@ namespace trm::pages
         };
 
         catalog::Add(tab, "Survival",
-            {god, PoolToggle("player.survival.stamina", "Unlimited Stamina", "Running and dodging cost nothing", "Stamina"),
-                PoolToggle("player.survival.relic", "Unlimited Relic Charges", "Your relic never runs out", "DragonHearts"), cooldowns, power, Unseen()})
+            {god, PoolToggle("player.survival.stamina", "Infinite Stamina", "Running and dodging cost nothing", "Stamina"),
+                PoolToggle("player.survival.relic", "Infinite Relic Charges", "Your relic never runs out", "DragonHearts"), cooldowns, power, Unseen()})
             .Look("shield", "rose");
 
         catalog::Add(tab, "Refill",

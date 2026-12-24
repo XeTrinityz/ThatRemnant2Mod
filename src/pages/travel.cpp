@@ -116,7 +116,7 @@ namespace trm::pages
             browser->extras = {mark};
             browser->wait = NeedsGame();
             browser->block = []() -> std::string { return game::Joined() ? "Only the host can use this" : ""; };
-            catalog::AddBrowser(page, "Nearby", browser);
+            catalog::AddBrowser(page, "Teleport", browser);
             browser->runSecond->block = Also(browser->runSecond->block, [browser]() -> std::string {
                 const auto entry = browser->SelectedEntry();
                 return entry && entry->category != SpotCategory ? "Not one of your spots" : "";
@@ -152,7 +152,7 @@ namespace trm::pages
                 PostJob([] {
                     if (!game::Call(game::GameMode(), "TravelToLastCheckpoint",
                             [](game::Params& params) { return params.Set<ue::UObject*>("Source", game::Pawn()); }))
-                        Alert(L"Not available in this version");
+                        Alert(L"Not in this game version. Check for an update");
                 });
             });
             Lock(*row);
@@ -164,7 +164,7 @@ namespace trm::pages
     {
         auto& page = catalog::AddPage("Travel", "map-pin");
         AddNearby(page);
-        auto& tab = catalog::AddTab(page, "Quick Travel");
+        auto& tab = catalog::AddTab(page, "Quick");
         catalog::Add(tab, "Quick Travel", {Home(), LastStone()}).Look("map-pin", "cyan");
     }
 }

@@ -28,9 +28,9 @@ namespace trm::pages
     void AddWeapons()
     {
         auto& page = catalog::AddPage("Weapons", "crosshair");
-        auto& tab = catalog::AddTab(page, "Guns");
+        auto& tab = catalog::AddTab(page, "General");
 
-        auto* ammo = catalog::Make<Toggle>("weapons.ammo.reserve", "Unlimited Ammo", "Your spare ammo never drops");
+        auto* ammo = catalog::Make<Toggle>("weapons.ammo.reserve", "Infinite Ammo", "Your spare ammo never drops");
         Lock(*ammo);
         ammo->tick = [pace = Pace(250)]() mutable {
             if (pace.Due())
@@ -38,7 +38,7 @@ namespace trm::pages
                     FillPool(pool);
         };
 
-        auto* clip = catalog::Make<Toggle>("weapons.ammo.clip", "Never Reload", "The magazine stays full");
+        auto* clip = catalog::Make<Toggle>("weapons.ammo.clip", "No Reload", "The magazine stays full");
         Lock(*clip);
         clip->tick = [] {
             const auto gun = Gun();
@@ -47,7 +47,7 @@ namespace trm::pages
             if (most && now && *now < *most)
                 game::Call(gun, "AddAmmoToClip", [&](game::Params& params) { return params.Set("Ammo", *most - *now); });
         };
-        catalog::Add(tab, "Ammo", {ammo, clip}).Look("package", "amber");
+        catalog::Add(tab, "Ammo", {ammo, clip}).Look("magazine", "amber");
 
         auto* kill = catalog::Make<Toggle>("weapons.damage.onehit", "One-Hit Kills", "Everything you do hits far harder");
         Lock(*kill);
@@ -74,6 +74,6 @@ namespace trm::pages
                 ScaleSlider("weapons.handling.sway", "Sway", "How much your aim drifts", 0, 200, 5,
                     {Profile("SwayScalar"), Profile("SwayScalarAim"),
                         Profile("SwayScalarScope")})})
-            .Look("crosshair", "blue");
+            .Look("rifle", "blue");
     }
 }

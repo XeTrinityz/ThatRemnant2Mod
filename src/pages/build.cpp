@@ -298,7 +298,7 @@ namespace trm::pages
                     return params.Set<ue::UObject*>("Actor", game::Pawn()) && params.Set("TargetLevel", static_cast<int32_t>(now));
                 });
                 if (!needed)
-                    return {"Not available in this version", true};
+                    return {"Not in this game version. Check for an update", true};
                 game::Call(mine->live, "OnExperience",
                     [&](game::Params& params) { return params.Set("Experience", std::max(*needed - mine->data, 2)); });
             }
@@ -509,7 +509,7 @@ namespace trm::pages
         catalog::Add(tab, "Everything Else",
             {StatSlider("build.other.use", "Item Use Speed", "Relics and consumables", "ConsumableUseSpeedMod", 0, 200, 10),
                 StatSlider("build.other.revive", "Revive Speed", "Getting friends back up", "WoundedReviveSpeedMod", 0, 500, 25),
-                StatSlider("build.other.experience", "Experience", "Extra for your archetypes", "ExperienceMod", 0, 1000, 25),
+                StatSlider("build.other.experience", "XP", "Extra for your archetypes", "ExperienceMod", 0, 1000, 25),
                 StatSlider("build.other.scrap", "Scrap", "Extra when you pick it up", "CurrencyMod", 0, 1000, 25)})
             .Look("star", "amber");
         AddArchetypes(page);

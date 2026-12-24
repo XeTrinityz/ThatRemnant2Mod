@@ -167,7 +167,7 @@ namespace trm::pages
                 markers::Rows rows;
                 rows.shown = catalog::Make<Toggle>(id, label, help);
                 LockView(*rows.shown);
-                rows.range = catalog::Make<Slider>(id + "range", "Range", "How far away they show", 10.0f, 500.0f, 10.0f, range, "m");
+                rows.range = catalog::Make<Slider>(id + "range", "Range", "How far away they show", 10.0f, 500.0f, 10.0f, range, " m");
                 rows.style = xt::markers::ShowRow(id + "style");
                 rows.shown->options.push_back(rows.range);
                 rows.shown->options.push_back(rows.style);
@@ -186,7 +186,7 @@ namespace trm::pages
             const auto supplies = kind("supplies", "Supplies", "Materials, ammo and consumables", 100);
             const auto chests = kind("chests", "Chests", "The ones you haven't opened", 200);
             const auto stones = kind("stones", "World Stones", "Checkpoints", 500);
-            const auto exits = kind("exits", "Doors to Other Places", "With the name of where they lead", 500);
+            const auto exits = kind("exits", "Exits", "With the name of where they lead", 500);
             catalog::Add(tab, "Characters", {enemies.shown, people.shown, friends.shown}).Look("skull", "rose");
             catalog::Add(tab, "Things to Find", {gear.shown, supplies.shown, chests.shown}).Look("search", "emerald");
             catalog::Add(tab, "Places", {stones.shown, exits.shown}).Look("map-pin", "cyan");
@@ -283,7 +283,7 @@ namespace trm::pages
 
         Toggle* WholeMap()
         {
-            auto* row = catalog::Make<Toggle>("world.map.whole", "Show Whole Map", "Lifts the fog from where you are");
+            auto* row = catalog::Make<Toggle>("world.map.whole", "Reveal Map", "Lifts the fog from where you are");
             LockView(*row);
             const auto fog = [](bool on) {
                 for (const auto map : game::Assets("ExplorableMinimapManager"))

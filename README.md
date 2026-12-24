@@ -8,7 +8,7 @@ The menu runs on [xtkit](https://github.com/XeTrinityz/xtkit), the kit my mods s
 
 The menu has a page for each part of the game.
 
-- Player: health, stamina, relic charges, cooldowns, refills, speed and flying.
+- Player: health, stamina, relic charges, cooldowns, refills, speed and noclip.
 - Weapons: ammo, reloads, fire rate, melee speed, one-hit kills, recoil, spread and sway.
 - Build: 23 bonuses to add to your stats, every archetype and trait, and trait points.
 - Items: a list of the game's items with their own pictures, to give, upgrade or remove.

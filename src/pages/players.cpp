@@ -106,7 +106,7 @@ namespace trm::pages
             if (!player.pawn)
                 return {"They aren't anywhere right now", true};
             players::StandUp(player.pawn);
-            return players::Replenish(player.pawn, Everything) ? xt::browse::Outcome{} : xt::browse::Outcome{"Not available in this version", true};
+            return players::Replenish(player.pawn, Everything) ? xt::browse::Outcome{} : xt::browse::Outcome{"Not in this game version. Check for an update", true};
         }
 
         // A button for the player picked in the list.
