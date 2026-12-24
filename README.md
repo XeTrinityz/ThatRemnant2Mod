@@ -26,7 +26,7 @@ Rows that can't work right now, like most rows in the main menu, show a lock and
 
 You need to be the host to change the game. When you join someone else, those rows are locked. Markers and the map still work.
 
-I tested the Players page with a second player on my own PC, not with a friend online. If something is off there, send me the log.
+I tested the Players page with a second player on my own PC, not with a friend online. If something is wrong there, send me the log.
 
 ## Requirements
 
@@ -84,7 +84,7 @@ Send `ThatRemnant2Mod.log` from the run where it went wrong. If the game crashed
 
 - Items, traits and archetypes from a DLC you don't own stay locked.
 - The game caps Damage Reduction at 80% with your armor counted in, and Skill Cooldown at -80%.
-- A friend who died for good may not come back until you rest. The row says so when the game refuses.
+- A friend who died for good may not come back. The row says so when the game refuses.
 - The spots you mark last until you close the game.
 - Most of the testing was early in a campaign. Late game hasn't been tested.
 
