@@ -62,11 +62,15 @@ The menu has two layouts. Keyboard and mouse gets a window you click around in. 
 
 The game keeps running while the menu is open. You can change the open key in Settings, and turn off opening with the sticks there too.
 
+### Hotkeys
+
+With keyboard and mouse, point at a switch, slider, choice or button, press B and then the key you want, like F2 or Shift + F2. You can also click the small keycap after its name. Backspace takes it off again. The key works with the menu open or closed, and a message says what it did. On a slider it goes between the normal value and yours.
+
 ## Settings, backups and logs
 
 Everything lives in `Win64\plugins\ThatRemnant2Mod`.
 
-- `settings.toml` holds your settings. Delete it to go back to defaults.
+- `settings.toml` holds your settings and hotkeys. Delete it to go back to defaults.
 - `saves` holds the backups you make in Tools. Restoring one puts every character back when you next start the game, and what you have then is backed up first.
 - `logs\ThatRemnant2Mod.log` is this run. `logs\ThatRemnant2Mod.prev.log` is the run before.
 
