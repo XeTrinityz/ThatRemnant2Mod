@@ -36,7 +36,7 @@ namespace trm::game
     // In someone else's game, where only their copy of the game decides.
     bool Joined();
 
-    // Every loaded object of a class, like the config assets the game reads its numbers from. Looked for again every ten
+    // Every loaded object of a class, like the config assets the game reads its numbers from. Looked for again every few
     // seconds, since some only load later.
     // `defaults` looks at class defaults instead, for classes the game reads its numbers from without making one.
     std::vector<ue::UObject*> Assets(std::string_view className, bool defaults = false);

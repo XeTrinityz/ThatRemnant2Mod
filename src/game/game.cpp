@@ -6,7 +6,9 @@
 #include <map>
 #include <regex>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 #include <windows.h>
 
@@ -34,6 +36,71 @@ namespace trm::game
         {
             WarnOnce(std::format("{} has no function {}",
                 object ? engine::Name(reinterpret_cast<const ue::UObject*>(ue::ClassOf(object))) : "null", function));
+        }
+
+        // Looks for every class Assets was asked for in one walk over the objects, a little each tick. A whole walk takes
+        // long enough to drop frames, and there were as many as there are classes.
+        struct Search
+        {
+            std::vector<engine::Weak> found;
+            std::vector<engine::Weak> next;
+            ue::UObject* type = nullptr;
+            // In the walk going on now.
+            bool looking = false;
+            ULONGLONG asked = 0;
+            ULONGLONG searched = 0;
+        };
+        constexpr ULONGLONG SearchFor = 1;
+        constexpr ULONGLONG SearchRest = 1000;
+        // What nobody asked for in this long isn't looked for, and what wasn't looked for in this long is out of date.
+        constexpr ULONGLONG SearchKept = 10000;
+        std::map<std::pair<std::string, bool>, Search> searches;
+        // The searches an object of this class is for. A class can be unloaded, so this only lasts one walk.
+        std::unordered_map<const void*, std::vector<std::pair<Search*, bool>>> wanted;
+        int32_t searchAt = 0;
+        ULONGLONG searchAgain = 0;
+
+        // Game thread.
+        void SearchAssets(bool whole)
+        {
+            const ULONGLONG now = GetTickCount64();
+            if (whole)
+                searchAt = 0;
+            if (searchAt == 0)
+            {
+                wanted.clear();
+                for (auto& [key, search] : searches)
+                {
+                    search.next.clear();
+                    search.looking = whole || now - search.asked < SearchKept;
+                    search.type = search.looking ? engine::FindClass(key.first) : nullptr;
+                }
+            }
+            while (searchAt < engine::ObjectCount())
+            {
+                const auto object = engine::ObjectAt(searchAt++);
+                if (object)
+                {
+                    const auto [it, added] = wanted.try_emplace(ue::ClassOf(object));
+                    if (added)
+                        for (auto& [key, search] : searches)
+                            if (search.type && engine::IsA(object, search.type))
+                                it->second.emplace_back(&search, key.second);
+                    for (const auto& [search, defaults] : it->second)
+                        if (engine::IsTemplate(object) == defaults && engine::IsA(object, search->type))
+                            search->next.push_back(engine::MakeWeak(object));
+                }
+                if (!whole && searchAt % 256 == 0 && GetTickCount64() - now >= SearchFor)
+                    return;
+            }
+            searchAt = 0;
+            searchAgain = GetTickCount64() + SearchRest;
+            for (auto& [key, search] : searches)
+                if (search.looking)
+                {
+                    search.found = std::exchange(search.next, {});
+                    search.searched = GetTickCount64();
+                }
         }
 
         ue::UObject* Follow(ue::UObject* object, std::string_view className, std::string_view property)
@@ -102,6 +169,8 @@ namespace trm::game
     {
         inSave = Pawn() != nullptr;
         joined = inSave && !GameMode();
+        if (!searches.empty() && GetTickCount64() >= searchAgain)
+            SearchAssets(false);
     }
 
     bool Joined()
@@ -116,34 +185,14 @@ namespace trm::game
 
     std::vector<ue::UObject*> Assets(std::string_view className, bool defaults)
     {
-        struct Found
-        {
-            std::vector<engine::Weak> objects;
-            ULONGLONG searched = 0;
-        };
-        static std::map<std::pair<std::string, bool>, Found> known;
-        auto& found = known[{std::string(className), defaults}];
-
+        auto& search = searches[{std::string(className), defaults}];
+        search.asked = GetTickCount64();
+        if (!search.searched || search.asked - search.searched >= SearchKept)
+            SearchAssets(true);
         std::vector<ue::UObject*> live;
-        for (const auto& weak : found.objects)
+        for (const auto& weak : search.found)
             if (const auto object = weak.Get())
                 live.push_back(object);
-        const ULONGLONG now = GetTickCount64();
-        if (now - found.searched < (live.empty() ? 1000u : 10000u))
-            return live;
-        found.searched = now;
-
-        const auto type = engine::FindClass(className);
-        live.clear();
-        found.objects.clear();
-        for (int32_t i = 0, count = engine::ObjectCount(); type && i < count; ++i)
-        {
-            const auto object = engine::ObjectAt(i);
-            if (!object || engine::IsTemplate(object) != defaults || !engine::IsA(object, type))
-                continue;
-            live.push_back(object);
-            found.objects.push_back(engine::MakeWeak(object));
-        }
         return live;
     }
 
