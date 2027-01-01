@@ -157,8 +157,14 @@ namespace trm::players
     bool CoolingDown(ue::UObject* pawn)
     {
         return std::ranges::any_of(game::Assets("Skill_C"), [pawn](ue::UObject* skill) {
-            return game::Read<ue::UObject*>(skill, "Actor", "Owner").value_or(nullptr) == pawn &&
-                   game::Read<bool>(skill, "Useable_Cooldown_Base_C", "HasActiveCooldown").value_or(false);
+            if (game::Read<ue::UObject*>(skill, "Actor", "Owner").value_or(nullptr) != pawn)
+                return false;
+            if (game::Read<bool>(skill, "Useable_Cooldown_Base_C", "HasActiveCooldown").value_or(false))
+                return true;
+            // A cooldown that ends before the skill spends its charge leaves it empty with nothing running to fill it.
+            // A refill asks CanAddCharge too, so this doesn't keep refilling a skill that won't take one.
+            const auto charges = game::Read<int32_t>(skill, "Skill_C", "Charges"), most = game::Read<int32_t>(skill, "Skill_C", "MaxCharges");
+            return charges && most && *charges < *most && game::Return<bool>(skill, "CanAddCharge", {}, "Valid").value_or(false);
         });
     }
 
